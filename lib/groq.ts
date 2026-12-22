@@ -18,8 +18,9 @@ const extractionJsonSchema = {
           quantity: { anyOf: [{ type: "number" }, { type: "null" }] },
           unit: { type: "string", enum: ["kg", "tonne", "unknown"] },
           condition: { anyOf: [{ type: "string" }, { type: "null" }] },
+          confidence: { type: "string", enum: ["low", "medium", "high"] },
         },
-        required: ["name", "quantity", "unit", "condition"],
+        required: ["name", "quantity", "unit", "condition", "confidence"],
         additionalProperties: false,
       },
     },
@@ -28,9 +29,22 @@ const extractionJsonSchema = {
   additionalProperties: false,
 } as const;
 
-export async function extractConversation(messages: ChatRequest["messages"]) {
+export async function extractConversation(messages: ChatRequest["messages"], imageDataUrl?: string) {
+  const recentMessages = messages.slice(-12);
+  const requestMessages = recentMessages.map((message, index) => {
+    if (!imageDataUrl || index !== recentMessages.length - 1 || message.role !== "user") return message;
+    return {
+      role: message.role,
+      content: [
+        { type: "text" as const, text: message.content },
+        { type: "image_url" as const, image_url: { url: imageDataUrl } },
+      ],
+    };
+  });
   const response = await client.chat.completions.create({
-    model: process.env.GROQ_MODEL || "qwen/qwen3.8-27b",
+    model: imageDataUrl
+      ? process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b"
+      : process.env.GROQ_MODEL || "qwen/qwen3.8-27b",
     temperature: 0,
     max_completion_tokens: 500,
     response_format: {
@@ -53,10 +67,12 @@ export async function extractConversation(messages: ChatRequest["messages"]) {
           "Never create or guess a price. Return only the requested structured fields.",
           "For Hindi or Hinglish messages, choose hi or hinglish respectively.",
           "Include each separately mentioned material, up to five. Set unknown quantity to null and unknown unit to unknown.",
-          "Only report condition details that the user stated; otherwise use null.",
+          "Only report condition details that the user stated; otherwise use null. Never treat a visual impression as a confirmed grade or condition.",
+          "Set confidence to high when the user clearly names a material. If an image is included, identify only a material clearly supported by visible evidence; use medium for a plausible match that needs confirmation and low when the image is ambiguous or unrelated.",
+          "Never infer exact alloy, resin code, purity, or grade from appearance alone. If the image is unclear, return no material rather than guessing.",
         ].join(" "),
       },
-      ...messages.slice(-12),
+      ...requestMessages,
     ],
   });
   const content = response.choices[0]?.message.content;

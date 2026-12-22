@@ -1,14 +1,17 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import ReactMarkdown from "react-markdown";
-import { ArrowRight, ArrowUp, Clock3, Leaf, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowUp, Clock3, ImagePlus, Leaf, MessageSquare, Plus, Trash2, X } from "lucide-react";
 import { formatMaterialPrice, materialPriceLabel } from "@/lib/material-display";
+import { prepareChatImage } from "@/lib/prepare-chat-image";
 
 type Estimate = { requested: string; status: string; name?: string; tradeName?: string | null; condition?: string; minPrice?: number; maxPrice?: number; unit?: string; currency?: string; pricingStatus?: string; quantity?: number | null; quantityUnit?: string; totalMin?: number; totalMax?: number; sourceUrl?: string; sourceDate?: string; message: string };
-type Message = { role: "user" | "assistant"; content: string; intent?: string; estimates?: Estimate[] };
+type Message = { role: "user" | "assistant"; content: string; intent?: string; estimates?: Estimate[]; imageAttached?: boolean; imagePreview?: string };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: number };
+type ChatAttachment = { dataUrl: string; fileName: string };
 
 const STORAGE_KEY = "scrapmate.chat-history.v1";
 const EMPTY_MESSAGES: Message[] = [];
@@ -42,11 +45,15 @@ export function ChatInterface() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [attachment, setAttachment] = useState<ChatAttachment | null>(null);
+  const [imagePreparing, setImagePreparing] = useState(false);
+  const [imageError, setImageError] = useState("");
   const [pendingIds, setPendingIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
   const activeConversation = useMemo(() => conversations.find((item) => item.id === activeId) ?? null, [activeId, conversations]);
   const messages = activeConversation?.messages ?? EMPTY_MESSAGES;
   const isPending = activeId !== null && pendingIds.includes(activeId);
@@ -62,7 +69,7 @@ export function ChatInterface() {
   useEffect(() => {
     if (!loaded) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations, (key, value) => key === "imagePreview" ? undefined : value));
     } catch {
       // Keep the current conversation usable if browser storage is unavailable.
     }
@@ -82,10 +89,25 @@ export function ChatInterface() {
       setActiveId(id);
     }
     setDraft("");
+    setAttachment(null);
+    setImageError("");
     setHistoryOpen(false);
   }
 
-  async function requestReply(conversationId: string, history: Message[]) {
+  function selectImage(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setImageError("");
+    setImagePreparing(true);
+    void prepareChatImage(file)
+      .then((dataUrl) => setAttachment({ dataUrl, fileName: file.name }))
+      .catch((error: unknown) => setImageError(error instanceof Error ? error.message : "The photo could not be prepared."))
+      .finally(() => setImagePreparing(false));
+  }
+
+  async function requestReply(conversationId: string, history: Message[], imageDataUrl?: string) {
     setPendingIds((current) => current.includes(conversationId) ? current : [...current, conversationId]);
     setErrors((current) => { const next = { ...current }; delete next[conversationId]; return next; });
     try {
@@ -93,7 +115,7 @@ export function ChatInterface() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: requestMessages }),
+        body: JSON.stringify({ messages: requestMessages, ...(imageDataUrl ? { imageDataUrl } : {}) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Please try again.");
@@ -110,19 +132,28 @@ export function ChatInterface() {
 
   async function send(text: string) {
     const content = text.trim();
-    if (!content || isPending) return;
+    const currentAttachment = attachment;
+    if ((!content && !currentAttachment) || isPending || imagePreparing) return;
     const conversationId = activeId ?? makeId();
     const current = conversations.find((item) => item.id === conversationId);
-    const history: Message[] = [...(current?.messages ?? []), { role: "user", content }];
-    const title = current && current.messages.length > 0 ? current.title : makeTitle(content);
+    const messageContent = content || "What material is shown in this photo?";
+    const userMessage: Message = {
+      role: "user",
+      content: messageContent,
+      ...(currentAttachment ? { imageAttached: true, imagePreview: currentAttachment.dataUrl } : {}),
+    };
+    const history: Message[] = [...(current?.messages ?? []), userMessage];
+    const title = current && current.messages.length > 0 ? current.title : makeTitle(messageContent);
     setActiveId(conversationId);
     setDraft("");
+    setAttachment(null);
+    setImageError("");
     setHistoryOpen(false);
     setConversations((items) => [
       { id: conversationId, title, messages: history, updatedAt: Date.now() },
       ...items.filter((item) => item.id !== conversationId),
     ]);
-    await requestReply(conversationId, history);
+    await requestReply(conversationId, history, currentAttachment?.dataUrl);
   }
 
   function removeConversation(conversationId: string) {
@@ -136,7 +167,13 @@ export function ChatInterface() {
   function retryLastMessage() {
     if (!activeConversation || isPending) return;
     const lastMessage = activeConversation.messages.at(-1);
-    if (lastMessage?.role === "user") void requestReply(activeConversation.id, activeConversation.messages);
+    if (lastMessage?.role === "user") {
+      if (lastMessage.imageAttached && !lastMessage.imagePreview) {
+        setErrors((current) => ({ ...current, [activeConversation.id]: "Please attach that photo again and send a new message." }));
+        return;
+      }
+      void requestReply(activeConversation.id, activeConversation.messages, lastMessage.imagePreview);
+    }
   }
 
   function submit(event: FormEvent) {
@@ -156,7 +193,7 @@ export function ChatInterface() {
         <div className="history-heading">Recent</div>
         {conversations.length ? <div className="conversation-list">
           {conversations.map((conversation) => <div className={`conversation-item${conversation.id === activeId ? " active" : ""}`} key={conversation.id}>
-            <button className="conversation-select" onClick={() => { setActiveId(conversation.id); setDraft(""); setHistoryOpen(false); }} aria-current={conversation.id === activeId ? "page" : undefined}>
+              <button className="conversation-select" onClick={() => { setActiveId(conversation.id); setDraft(""); setAttachment(null); setImageError(""); setHistoryOpen(false); }} aria-current={conversation.id === activeId ? "page" : undefined}>
               <MessageSquare size={15} />
               <span className="conversation-title" title={conversation.title}>{conversation.title}</span>
             </button>
@@ -173,7 +210,7 @@ export function ChatInterface() {
           <div className="welcome-icon"><Leaf size={22} /></div>
           <div className="eyebrow">SCRAPMATE AI</div>
           <h1>What scrap do<br />you have?</h1>
-          <p>Ask about scrap types, sample prices, or how to prepare a listing. Your conversations stay saved in this browser.</p>
+          <p>Ask about scrap types, sample prices, or how to prepare a listing. You can also attach a photo for material identification.</p>
           <div className="suggestion-grid">{suggestions.map(([title, prompt]) => <button className="suggestion-card" key={title} onClick={() => void send(prompt)}>
             <b>{title}</b><small>{prompt}</small><span>↗</span>
           </button>)}</div>
@@ -181,6 +218,7 @@ export function ChatInterface() {
           <span className={`message-avatar ${message.role}`}>{message.role === "assistant" ? <Leaf size={14} /> : "Y"}</span>
           <div className="message-body">
             <div className="message-author">{message.role === "assistant" ? "ScrapMate" : "You"}</div>
+            {message.imageAttached ? message.imagePreview ? <Image src={message.imagePreview} alt="Photo sent for scrap identification" width={640} height={480} unoptimized className="message-photo" /> : <div className="message-photo-unavailable"><ImagePlus size={16} /> Photo preview isn’t saved. Reattach it to analyze it again.</div> : null}
             {message.role === "assistant" && message.estimates?.length ? <div className="estimate-list">{message.estimates.map((item, estimateIndex) => item.status === "priced" ? <div className="estimate-card" key={estimateIndex}>
               <span className="estimate-label">MATERIAL MATCHED</span>
               <h3>{item.name}{item.tradeName ? ` · ${item.tradeName}` : ""}</h3>
@@ -198,11 +236,19 @@ export function ChatInterface() {
       </div>
       {activeError ? <div className="chat-error" role="alert"><span>{activeError}</span><button onClick={retryLastMessage} disabled={isPending}>Try again</button></div> : null}
       <div className="composer-wrap">
+        {attachment ? <div className="chat-attachment-preview">
+          <Image src={attachment.dataUrl} alt="Selected scrap photo" width={72} height={72} unoptimized />
+          <div><b>Photo ready</b><span title={attachment.fileName}>{attachment.fileName}</span></div>
+          <button type="button" onClick={() => { setAttachment(null); setImageError(""); }} aria-label="Remove photo"><X size={18} /></button>
+        </div> : null}
+        {imageError ? <p className="chat-image-error" role="alert">{imageError}</p> : null}
         <form className="chat-composer" onSubmit={submit}>
-          <textarea value={draft} maxLength={2000} rows={1} aria-label="Describe your scrap" placeholder="Ask ScrapMate anything about scrap…" onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(draft); } }} />
-          <button type="submit" disabled={!draft.trim() || isPending} aria-label="Send message"><ArrowUp size={18} /></button>
+          <input ref={imageInput} className="chat-image-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={selectImage} tabIndex={-1} aria-label="Choose a scrap photo" />
+          <button className="chat-attach-button" type="button" disabled={imagePreparing || isPending} onClick={() => imageInput.current?.click()} aria-label="Attach a photo" title="Attach a photo"><ImagePlus size={19} /></button>
+          <textarea value={draft} maxLength={2000} rows={1} aria-label="Describe your scrap" placeholder={imagePreparing ? "Preparing photo…" : "Ask ScrapMate anything about scrap…"} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(draft); } }} />
+          <button type="submit" disabled={(!draft.trim() && !attachment) || isPending || imagePreparing} aria-label="Send message"><ArrowUp size={18} /></button>
         </form>
-        <div className="composer-help">Enter to send · Shift + Enter for a new line</div>
+        <div className="composer-help">Enter to send · Shift + Enter for a new line · Photos go to Groq and aren’t saved in chat history</div>
       </div>
     </div>
   </section>;

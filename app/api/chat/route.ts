@@ -5,6 +5,8 @@ import { findMaterial } from "@/lib/material-matching";
 import { prisma } from "@/lib/prisma";
 import { calculateSampleTotal } from "@/lib/chat-pricing";
 import { formatMaterialPrice, materialPriceLabel } from "@/lib/material-display";
+import { photoMatchDisposition } from "@/lib/chat-photo";
+import { MAX_CHAT_REQUEST_BYTES } from "@/lib/chat-image-constraints";
 
 const texts = {
   en: {
@@ -51,7 +53,30 @@ const texts = {
   },
 } as const;
 
+const photoTexts = {
+  en: {
+    unclear: "I can't confidently identify a recyclable material in this photo. Try a closer, well-lit photo of one item, or describe what you have.",
+    confirm: (name: string) => `This might be **${name}**, but the photo isn't clear enough to confirm. Is that what you have? I won't use a guess for a price estimate.`,
+    identified: (name: string) => `This looks like **${name}**. A photo can suggest the material, but it can't confirm the exact grade or composition. Tell me its condition or ask for an indicative sample estimate.`,
+  },
+  hi: {
+    unclear: "मैं इस फ़ोटो से recyclable material की पक्की पहचान नहीं कर पा रहा हूँ। एक साफ़, पास से और अच्छी रोशनी वाली फ़ोटो भेजें, या material का वर्णन करें।",
+    confirm: (name: string) => `यह **${name}** हो सकता है, लेकिन फ़ोटो साफ़ नहीं है। क्या material यही है? पुष्टि के बिना मैं price estimate नहीं दूँगा।`,
+    identified: (name: string) => `यह **${name}** लग रहा है। फ़ोटो से material का अंदाज़ा मिल सकता है, लेकिन exact grade या composition की पुष्टि नहीं होती। इसकी condition बताएं या indicative sample estimate पूछें।`,
+  },
+  hinglish: {
+    unclear: "Is photo se recyclable material pakke taur par identify nahi ho raha. Ek clear, close-up photo bhejein ya material describe karein.",
+    confirm: (name: string) => `Yeh **${name}** ho sakta hai, lekin photo clear nahi hai. Kya material yahi hai? Confirmation ke bina main price estimate nahi dunga.`,
+    identified: (name: string) => `Yeh **${name}** lag raha hai. Photo material ka idea de sakti hai, par exact grade ya composition confirm nahi karti. Condition batayein ya indicative sample estimate poochhein.`,
+  },
+} as const;
+
 export async function POST(request: Request) {
+  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  if (contentLength > MAX_CHAT_REQUEST_BYTES) {
+    return NextResponse.json({ error: "That photo is too large. Choose a smaller image and try again." }, { status: 413 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -62,9 +87,23 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Send a non-empty user message and up to 15 earlier turns." }, { status: 400 });
 
   try {
-    const extraction = await extractConversation(parsed.data.messages);
+    const extraction = await extractConversation(parsed.data.messages, parsed.data.imageDataUrl);
     const copy = texts[extraction.language];
-    if (extraction.intent === "selling_guidance") return NextResponse.json({ message: copy.selling, intent: extraction.intent, estimates: [] });
+    const photoMaterial = parsed.data.imageDataUrl ? extraction.materials[0] : undefined;
+    const photoCopy = photoTexts[extraction.language];
+    if (parsed.data.imageDataUrl && (!photoMaterial || photoMatchDisposition(photoMaterial.name, photoMaterial.confidence) === "uncertain")) {
+      return NextResponse.json({ message: photoCopy.unclear, intent: "identify", estimates: [] });
+    }
+    if (photoMaterial && photoMatchDisposition(photoMaterial.name, photoMaterial.confidence) === "confirm") {
+      return NextResponse.json({ message: photoCopy.confirm(photoMaterial.name), intent: "identify", estimates: [] });
+    }
+    if (extraction.intent === "selling_guidance") {
+      const message = photoMaterial ? `${photoCopy.identified(photoMaterial.name)}\n\n${copy.selling}` : copy.selling;
+      return NextResponse.json({ message, intent: extraction.intent, estimates: [] });
+    }
+    if (photoMaterial && extraction.intent !== "price") {
+      return NextResponse.json({ message: photoCopy.identified(photoMaterial.name), intent: "identify", estimates: [] });
+    }
     const latestMessage = parsed.data.messages.at(-1)?.content ?? "";
     if (isGeneralInformationQuestion(latestMessage) || extraction.intent === "general" || extraction.intent === "identify") {
       const message = await answerGeneralQuestion(parsed.data.messages, extraction.language);

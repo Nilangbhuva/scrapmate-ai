@@ -12,7 +12,7 @@ ScrapMate AI helps people identify common recyclable materials, inspect an indic
 ## Run locally
 
 1. Install dependencies: `npm install`.
-2. Copy `.env.example` to `.env` and set `DATABASE_URL` and `GROQ_API_KEY`. `GROQ_MODEL` is optional.
+2. Copy `.env.example` to `.env` and set `DATABASE_URL` and `GROQ_API_KEY`. `GROQ_MODEL` and `GROQ_VISION_MODEL` are optional; both default to `qwen/qwen3.8-27b`.
 3. Generate Prisma Client: `npm run db:generate`.
 4. Create or update the tables: `npx prisma db push`.
 5. Check the material CSV without writing to the database: `npm run db:seed:check`.
@@ -25,7 +25,7 @@ Keep `.env` private. The seed command upserts the CSV rows in Neon using the mat
 
 - `/` — introduction and featured materials. Featured values come from the same Neon rows used by the catalogue and chat.
 - `/materials` — searchable, filterable catalogue with source and sample-price context.
-- `/chat` — material questions, dataset-backed sample estimates, general recycling answers, selling guidance, and saved conversations in the current browser.
+- `/chat` — material questions, dataset-backed sample estimates, general recycling answers, selling guidance, photo-based material identification, and saved conversations in the current browser. Photo bytes are sent to Groq for the current request and excluded from saved chat history.
 - `/sell` — consent-based request form for a material, quantity, city, and contact number. The form records a demo request; it does not match a buyer.
 - `GET /api/materials` — material catalogue data.
 - `POST /api/chat` — intent extraction and dataset-backed estimates.

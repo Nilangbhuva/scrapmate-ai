@@ -415,6 +415,23 @@ body:has(.app-shell) { overflow: hidden; }
 .lead-website-field { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .sell-followup-link { display: inline-flex; align-items: center; gap: 8px; margin-top: 15px; padding: 10px 13px; border: 1px solid #dce7dc; border-radius: 9px; color: var(--green); font-size: 15px; font-weight: 600; }
 .sell-followup-link:hover { background: #f5f8f3; }
+.chat-image-input { display: none; }
+.chat-composer .chat-attach-button { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--green); cursor: pointer; }
+.chat-composer .chat-attach-button:hover { background: #eff5ef; }
+.chat-composer .chat-attach-button:disabled { background: transparent; color: var(--muted); cursor: wait; opacity: .55; }
+.chat-attachment-preview { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding: 9px; border: 1px solid var(--line); border-radius: 11px; background: #fff; }
+.chat-attachment-preview > img { width: 72px; height: 72px; flex: 0 0 auto; border-radius: 8px; object-fit: cover; }
+.chat-attachment-preview > div { min-width: 0; flex: 1; }
+.chat-attachment-preview b,
+.chat-attachment-preview span { display: block; overflow: hidden; color: var(--ink); font-size: var(--chat-body-size, 15px); text-overflow: ellipsis; white-space: nowrap; }
+.chat-attachment-preview b { font-weight: var(--chat-subheading-weight, 600); }
+.chat-attachment-preview span { color: var(--muted); }
+.chat-attachment-preview button { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; }
+.chat-attachment-preview button:hover { background: #f2f5f1; color: var(--ink); }
+.chat-image-error { margin: 0 0 10px; color: #a23b32; font-size: var(--chat-body-size, 15px); }
+.message-photo { display: block; width: auto; max-width: min(100%, 480px); height: auto; max-height: 320px; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 12px; object-fit: contain; }
+.message-photo-unavailable { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--muted); font-size: var(--chat-body-size, 15px); }
+.app-shell .composer-help { line-height: 1.45; }
 .catalogue-price-context { margin-top: 4px; color: #747d74; font-size: 13px; line-height: 1.4; }
 
 /* The chat uses a locked viewport; the sell form scrolls with the document. */
