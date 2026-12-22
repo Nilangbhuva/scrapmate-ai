@@ -1,22 +1,46 @@
-# ScrapMate sample pricing data
+# ScrapMate sample price data
 
-This dataset is for an assignment demonstration. It is not a live quote service and no figure is guaranteed. The app should label all displayed figures **Indicative sample prices for this assignment**.
+ScrapMate uses a structured assignment dataset. These figures are indicative examples, not live quotes, guaranteed offers, or a promise of buyer availability. Real offers depend on material grade, condition, quantity, location, buyer, and pickup.
 
-## Sources and scope
+## Canonical snapshot
 
-- [Shree Hanuman Mart rate page](https://www.shreehanumanmart.com/) — Mumbai buyer ranges, shown as updated 22 December 2026. The page says final prices depend on grade, quantity, and pickup location.
-- [Kabadi24 indicative industrial scrap rates](https://kabadi24.com/scrap-rates.html) — published 21 October 2026 for clean, segregated business lots of about 500 kg or more in Uttar Pradesh/NCR. These entries must not be presented as household rates.
-- [Scrapo India plastic scrap index](https://scrapo.com/in/plastic-scrap-rate) — monthly December 2026 median asking-price index. The index values are stored as equal minimum/maximum values because the source reports a point median, not a sourced range. They are not grade-specific quotes.
+`data/scrap_materials.csv` is the editable snapshot used to seed the Neon `materials` table. Each row contains the material name, trade name, aliases, category, condition, unit, price bounds, currency, source URL, source date, pricing status, and notes.
 
-## Data rules
+The homepage's featured cards, the material catalogue, and chat price estimates read from the same Neon records. The homepage selects four records by exact dataset name: Cardboard, PET bottles, Copper scrap, and Aluminium scrap. It does not maintain a second hardcoded price list.
 
-- Each distinct material type has its own row. Grade-specific records such as SS 304 and SS 316 remain separate because the source quotes them separately; they are not additional proof of broad material coverage by themselves.
-- `sourced_range` means the source publishes a low/high range for that category and context.
-- `sourced_index` means the source publishes a single index value; the equal min/max representation must be described as an index point, not as a range of likely offers.
-- If a requested grade or condition is not represented by the row, ask a follow-up before calculating. For broad material rows, use the source's stated conditions and explain their location/lot-size limits.
-- If no matching priced row exists, say that the dataset does not contain a price. Never fill gaps with a model-generated value.
-- `source_date` stores the publication/update date when shown. For Scrapo's monthly index it is normalized to the first day of the stated month; the UI should display that as “Dec 2026 index,” not claim a daily update.
+## Price status and display
 
-## Loading Neon
+- `sourced_range` means the referenced source provides a low and high value for the listed material and context. The UI displays both values as an indicative sample range.
+- `sourced_index` means the referenced source provides a single index value. The UI displays one value and labels it an indicative index, not a range of likely offers.
+- `review_required` and rows without both price bounds must not be used to produce a numeric estimate.
+- Chat estimate totals use the matched database row and the user's stated quantity. The language model does not generate the numeric price.
+- `source_date` is the publication or update date recorded in the snapshot. For monthly indices, it represents the month of the index, not a daily market update.
 
-Run `db/migrations/001_create_materials.sql` once, then run `db/seed/001_materials.sql`. The seed is repeatable and updates existing rows with the same `(name, trade_name)` key. `data/scrap_materials.csv` is the submission/export copy of the same 28 rows.
+## Sources represented in the snapshot
+
+- [Shree Hanuman Mart](https://www.shreehanumanmart.com/) — Mumbai buyer ranges. The snapshot records the source's stated dependence on grade, quantity, and pickup location.
+- [Kabadi24 indicative industrial scrap rates](https://kabadi24.com/scrap-rates.html) — selected Uttar Pradesh/NCR industrial material ranges for clean, segregated lots of about 500 kg or more. These rows must retain that context and must not be presented as household rates.
+- [Scrapo India plastic scrap index](https://scrapo.com/in/plastic-scrap-rate) — monthly median asking-price index values. These point values are not grade-specific seller quotes.
+
+The application does not refresh these sources automatically. Review the source pages, update the CSV with the new source date and notes, then reseed the database when the assignment snapshot is intentionally updated.
+
+## Seed or refresh Neon
+
+From the project root, configure `DATABASE_URL` in `.env`, then run:
+
+```sh
+npm run db:generate
+npx prisma db push
+npm run db:seed
+```
+
+`db:seed` reads `data/scrap_materials.csv` and upserts records using `(name, trade_name)`. Re-running it updates existing dataset rows rather than adding duplicates. It requires the Prisma schema to have already created the `materials` table.
+
+Run `npm run db:seed:check` to parse and validate the full CSV without connecting to Neon or changing the database.
+
+## Matching rules
+
+- Material records include explicit aliases for common names and trade names.
+- Grade-specific records remain separate where their source entries are separate.
+- A broad word such as “scrap” is not a specific material and is never enough to select a price row.
+- Ask for grade or condition when the matched record requires it. If there is no usable matching price, say so; do not fill the gap with a model-generated estimate.

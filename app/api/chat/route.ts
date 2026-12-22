@@ -3,16 +3,18 @@ import { chatRequestSchema } from "@/lib/chat-schema";
 import { answerGeneralQuestion, extractConversation, isGeneralInformationQuestion } from "@/lib/groq";
 import { findMaterial } from "@/lib/material-matching";
 import { prisma } from "@/lib/prisma";
+import { calculateSampleTotal } from "@/lib/chat-pricing";
+import { formatMaterialPrice, materialPriceLabel } from "@/lib/material-display";
 
 const texts = {
   en: {
     ask: (name: string) => `I found ${name}. What is its grade or condition? For example, is it clean and sorted, or mixed/contaminated?`,
     noMaterial: (name: string) => `I couldn't find a matching material for “${name}” in the sample dataset, so I can't provide a price for it.`,
     noPrice: (name: string) => `I found ${name}, but this dataset has no usable price for it. I won't make one up.`,
-    price: (name: string, trade: string | null, condition: string, low: string, high: string, quantity: number | null, unit: string, quantityUnit: string, totalLow?: string, totalHigh?: string, note?: string) => [
+    price: (name: string, trade: string | null, condition: string, priceLine: string, quantity: number | null, quantityUnit: string, total: string | undefined, note?: string) => [
       `**${name}${trade ? ` — ${trade}` : ""}**`, condition,
-      `Indicative sample price: ₹${low}–₹${high}/${unit}.`,
-      quantity === null ? "Tell me the quantity for an estimated total." : `Quantity: ${quantity} ${quantityUnit === "tonne" ? (quantity === 1 ? "tonne" : "tonnes") : "kg"}. Estimated total: ₹${totalLow}–₹${totalHigh}.`,
+      priceLine,
+      quantity === null ? "Tell me the quantity for an estimated total." : `Quantity: ${quantity} ${quantityUnit === "tonne" ? (quantity === 1 ? "tonne" : "tonnes") : "kg"}. Estimated total: ${total}.`,
       note,
       "Indicative sample prices for this assignment. Actual buyer offers vary by grade, location, quantity, and pickup.",
     ].filter(Boolean).join("\n\n"),
@@ -23,10 +25,10 @@ const texts = {
     ask: (name: string) => `${name} मिला। इसकी ग्रेड या स्थिति क्या है? क्या यह साफ़ और अलग किया हुआ है, या इसमें दूसरी चीज़ें मिली हुई हैं?`,
     noMaterial: (name: string) => `“${name}” sample dataset में नहीं मिला, इसलिए मैं इसकी कीमत नहीं बता सकता।`,
     noPrice: (name: string) => `${name} मिल गया, लेकिन dataset में इसकी कीमत नहीं है। मैं कीमत का अनुमान बनाकर नहीं दूँगा।`,
-    price: (name: string, trade: string | null, condition: string, low: string, high: string, quantity: number | null, unit: string, quantityUnit: string, totalLow?: string, totalHigh?: string, note?: string) => [
+    price: (name: string, trade: string | null, condition: string, priceLine: string, quantity: number | null, quantityUnit: string, total: string | undefined, note?: string) => [
       `**${name}${trade ? ` — ${trade}` : ""}**`, condition,
-      `Indicative sample price: ₹${low}–₹${high}/${unit}.`,
-      quantity === null ? "कुल अनुमान के लिए मात्रा बताएं।" : `मात्रा: ${quantity} ${quantityUnit === "tonne" ? "tonne" : "kg"}. अनुमानित कुल: ₹${totalLow}–₹${totalHigh}.`,
+      priceLine,
+      quantity === null ? "कुल अनुमान के लिए मात्रा बताएं।" : `मात्रा: ${quantity} ${quantityUnit === "tonne" ? "tonne" : "kg"}. अनुमानित कुल: ${total}.`,
       note,
       "ये इस assignment के लिए सांकेतिक sample prices हैं। असली offer ग्रेड, जगह, मात्रा और pickup पर निर्भर करता है।",
     ].filter(Boolean).join("\n\n"),
@@ -37,10 +39,10 @@ const texts = {
     ask: (name: string) => `${name} mila. Iski grade ya condition kya hai? Kya yeh clean aur sorted hai, ya mixed/contaminated?`,
     noMaterial: (name: string) => `“${name}” sample dataset mein nahi mila, isliye main iska price nahi de sakta.`,
     noPrice: (name: string) => `${name} mila, lekin dataset mein iska price nahi hai. Main price bana kar nahi bataunga.`,
-    price: (name: string, trade: string | null, condition: string, low: string, high: string, quantity: number | null, unit: string, quantityUnit: string, totalLow?: string, totalHigh?: string, note?: string) => [
+    price: (name: string, trade: string | null, condition: string, priceLine: string, quantity: number | null, quantityUnit: string, total: string | undefined, note?: string) => [
       `**${name}${trade ? ` — ${trade}` : ""}**`, condition,
-      `Indicative sample price: ₹${low}–₹${high}/${unit}.`,
-      quantity === null ? "Estimated total ke liye quantity bata dein." : `Quantity: ${quantity} ${quantityUnit === "tonne" ? (quantity === 1 ? "tonne" : "tonnes") : "kg"}. Estimated total: ₹${totalLow}–₹${totalHigh}.`,
+      priceLine,
+      quantity === null ? "Estimated total ke liye quantity bata dein." : `Quantity: ${quantity} ${quantityUnit === "tonne" ? (quantity === 1 ? "tonne" : "tonnes") : "kg"}. Estimated total: ${total}.`,
       note,
       "Ye assignment ke indicative sample prices hain. Actual offer grade, location, quantity aur pickup ke hisaab se badal sakta hai.",
     ].filter(Boolean).join("\n\n"),
@@ -48,8 +50,6 @@ const texts = {
     hello: "Batayein aapke paas kaunsa scrap hai. Main identify karne, sample dataset mein price check karne, ya selling process samjhane mein help karunga.",
   },
 } as const;
-
-const money = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -87,13 +87,16 @@ export async function POST(request: Request) {
         return { requested: requested.name, materialId: material.id.toString(), status: "needs_unit" as const, message: "Please tell me whether that quantity is in kilograms or metric tonnes." };
       }
 
-      const factor = requested.unit === "tonne" ? 1000 : 1;
-      const unitPrice = material.unit === "tonne" ? 1 : 1;
-      const low = Number(material.minPrice) * unitPrice;
-      const high = Number(material.maxPrice) * unitPrice;
-      const quantityKg = requested.quantity === null ? null : requested.quantity * factor;
-      const totalLow = quantityKg === null ? undefined : low * quantityKg;
-      const totalHigh = quantityKg === null ? undefined : high * quantityKg;
+      const low = Number(material.minPrice);
+      const high = Number(material.maxPrice);
+      const totals = calculateSampleTotal(low, high, requested.quantity, requested.unit);
+      if (totals === null) {
+        return { requested: requested.name, materialId: material.id.toString(), status: "needs_unit" as const, message: "Please tell me whether that quantity is in kilograms or metric tonnes." };
+      }
+      const { totalMin: totalLow, totalMax: totalHigh } = totals;
+      const currency = material.currency.trim();
+      const priceLine = `${materialPriceLabel(material.pricingStatus)}: ${formatMaterialPrice(low, high, currency, material.pricingStatus)} / ${material.unit}.`;
+      const total = totalLow === undefined || totalHigh === undefined ? undefined : formatMaterialPrice(totalLow, totalHigh, currency, material.pricingStatus);
       const condition = requested.condition || material.condition;
       const note = material.pricingNotes;
       return {
@@ -106,15 +109,16 @@ export async function POST(request: Request) {
         condition,
         minPrice: low,
         maxPrice: high,
+        unit: material.unit,
         quantity: requested.quantity,
         quantityUnit: requested.unit,
         totalMin: totalLow,
         totalMax: totalHigh,
-        currency: material.currency.trim(),
+        currency,
         sourceUrl: material.sourceUrl,
         sourceDate: material.sourceDate.toISOString().slice(0, 10),
         pricingStatus: material.pricingStatus,
-        message: copy.price(material.name, material.tradeName, condition, money(low), money(high), requested.quantity, material.unit, requested.unit, totalLow === undefined ? undefined : money(totalLow), totalHigh === undefined ? undefined : money(totalHigh), note),
+        message: copy.price(material.name, material.tradeName, condition, priceLine, requested.quantity, requested.unit, total, note),
       };
     });
 

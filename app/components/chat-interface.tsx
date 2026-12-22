@@ -1,11 +1,13 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import ReactMarkdown from "react-markdown";
-import { ArrowUp, Clock3, Leaf, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowUp, Clock3, Leaf, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { formatMaterialPrice, materialPriceLabel } from "@/lib/material-display";
 
-type Estimate = { requested: string; status: string; name?: string; tradeName?: string | null; condition?: string; minPrice?: number; maxPrice?: number; quantity?: number | null; quantityUnit?: string; totalMin?: number; totalMax?: number; sourceUrl?: string; sourceDate?: string; message: string };
-type Message = { role: "user" | "assistant"; content: string; estimates?: Estimate[] };
+type Estimate = { requested: string; status: string; name?: string; tradeName?: string | null; condition?: string; minPrice?: number; maxPrice?: number; unit?: string; currency?: string; pricingStatus?: string; quantity?: number | null; quantityUnit?: string; totalMin?: number; totalMax?: number; sourceUrl?: string; sourceDate?: string; message: string };
+type Message = { role: "user" | "assistant"; content: string; intent?: string; estimates?: Estimate[] };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: number };
 
 const STORAGE_KEY = "scrapmate.chat-history.v1";
@@ -16,7 +18,6 @@ const suggestions = [
   ["Calculate value", "I have 2 tonnes of clean iron scrap. Estimate its value."],
   ["How to sell?", "How do I list my scrap on a B2B marketplace?"],
 ];
-const money = (n: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n);
 const makeId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const makeTitle = (text: string) => {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -96,7 +97,7 @@ export function ChatInterface() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Please try again.");
-      const reply: Message = { role: "assistant", content: data.message, estimates: data.estimates };
+      const reply: Message = { role: "assistant", content: data.message, intent: data.intent, estimates: data.estimates };
       setConversations((current) => current.map((item) => item.id === conversationId
         ? { ...item, messages: [...history, reply], updatedAt: Date.now() }
         : item));
@@ -184,10 +185,11 @@ export function ChatInterface() {
               <span className="estimate-label">MATERIAL MATCHED</span>
               <h3>{item.name}{item.tradeName ? ` · ${item.tradeName}` : ""}</h3>
               <p>{item.condition}</p>
-              <div className="estimate-price">₹{money(item.minPrice || 0)}–₹{money(item.maxPrice || 0)}<small> / kg</small></div>
-              {item.quantity != null ? <div className="estimate-total"><span>{item.quantity} {item.quantityUnit === "tonne" ? (item.quantity === 1 ? "tonne" : "tonnes") : "kg"}</span><b>₹{money(item.totalMin || 0)}–₹{money(item.totalMax || 0)}</b></div> : null}
-              <small className="estimate-foot">Indicative assignment sample · <a href={item.sourceUrl} target="_blank" rel="noreferrer">Source dated {item.sourceDate}</a></small>
+              <div className="estimate-price">{formatMaterialPrice(item.minPrice ?? null, item.maxPrice ?? null, item.currency ?? "INR", item.pricingStatus)}<small> / {item.unit ?? "kg"}</small></div>
+              {item.quantity != null ? <div className="estimate-total"><span>{item.quantity} {item.quantityUnit === "tonne" ? (item.quantity === 1 ? "tonne" : "tonnes") : "kg"}</span><b>{formatMaterialPrice(item.totalMin ?? null, item.totalMax ?? null, item.currency ?? "INR", item.pricingStatus)}</b></div> : null}
+              <small className="estimate-foot">{materialPriceLabel(item.pricingStatus ?? "")} · <a href={item.sourceUrl} target="_blank" rel="noreferrer">Source dated {item.sourceDate}</a></small>
             </div> : <div className="message-copy" key={estimateIndex}><ReactMarkdown>{item.message}</ReactMarkdown></div>)}</div> : <div className="message-copy"><ReactMarkdown>{message.content}</ReactMarkdown></div>}
+            {message.role === "assistant" && (message.intent === "selling_guidance" || message.estimates?.some((item) => item.status === "priced")) ? <Link className="sell-followup-link" href={message.estimates?.find((item) => item.status === "priced")?.name ? `/sell?material=${encodeURIComponent(message.estimates.find((item) => item.status === "priced")?.name ?? "")}` : "/sell"}>Request a buyer follow-up <ArrowRight size={16} /></Link> : null}
           </div>
         </article>)}
           {isPending ? <div className="message-row assistant"><span className="message-avatar assistant"><Leaf size={14} /></span><div className="typing-indicator">ScrapMate is thinking…</div></div> : null}

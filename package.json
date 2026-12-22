@@ -7,9 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test tests/chat-logic.test.ts tests/lead-schema.test.ts",
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
-    "db:migrate": "prisma migrate dev"
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "node --env-file-if-exists=.env scripts/seed-materials.mjs",
+    "db:seed:check": "node --env-file-if-exists=.env scripts/seed-materials.mjs --check"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

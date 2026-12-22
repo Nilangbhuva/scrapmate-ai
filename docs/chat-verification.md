@@ -1,13 +1,26 @@
-# Chat verification
+# Chat and lead checks
 
-Manual checks against the local `/api/chat` route on 22 December 2026. These exercise the live Groq extraction and Neon-backed material lookup; they are not automated regression tests.
+## Automated checks
 
-| Scenario | Observed result |
+Run `npm test`. These tests run without a live Groq key or Neon connection.
+
+| Area | Checks |
 | --- | --- |
-| Ask for value of 100 kg cardboard, then reply “Dry and baled” to the condition question | Matched Cardboard / OCC and returned ₹10–13/kg, total ₹1,000–1,300. The second turn kept the earlier material and quantity. |
-| Ask how to list scrap on a B2B marketplace | Returned selling guidance with listing details; no price estimate. |
-| Ask for gold scrap value | Reported that gold was not found in the sample dataset; no price was invented. |
-| Ask for PET bottle sample price | Asked for grade or condition before calculating. |
-| Ask for an estimate for 2 tonnes of clean iron scrap | Returned ₹18–25/kg and total ₹36,000–50,000. Fixed a response-copy issue so the quantity now says “2 tonnes.” |
+| Chat intent | English, Hinglish, and Hindi-script examples/types questions route to general answers; explicit price questions remain price lookups. |
+| Sample price display | Range values, single-value index points, and unavailable prices format correctly. |
+| Quantity calculation | Kilogram and metric-tonne totals, missing quantity, and unknown units. |
+| Lead validation | Valid Indian mobile details, required consent, quantity bounds/precision, and the honeypot field. |
 
-These checks confirm the exercised flows only. They do not establish quote accuracy or cover every wording, language, material, and provider failure case.
+## Live checks
+
+The following scenarios exercise the actual app, Groq, and Neon and require `npm run dev` with a configured `.env` and seeded database:
+
+1. Ask for examples of scrap in English, Hindi, and Hinglish. The assistant should give a concise categorized list without a price lookup.
+2. Ask for the price of 100 kg of cardboard. The assistant should ask for grade/condition before estimating.
+3. Reply that the cardboard is dry and baled. The assistant should keep the previous material and quantity and calculate from the stored sample range.
+4. Ask for an unsupported material such as gold. The assistant should say there is no matching dataset price and not invent one.
+5. Ask how to sell scrap. The assistant should give listing guidance and show the buyer follow-up form link.
+6. Submit a valid `/sell` request. The UI should confirm it was recorded; the `leads` row should appear in Neon.
+7. Try invalid consent, phone, or quantity values. The API should reject them without inserting a lead.
+
+The lead form stores contact details in the demo database after required consent. It does not initiate a real buyer match, contact, or pickup.
