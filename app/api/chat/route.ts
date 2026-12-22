@@ -4,8 +4,6 @@ import { extractConversation } from "@/lib/groq";
 import { findMaterial } from "@/lib/material-matching";
 import { prisma } from "@/lib/prisma";
 
-export const runtime = "nodejs";
-
 const texts = {
   en: {
     ask: (name: string) => `I found ${name}. What is its grade or condition? For example, is it clean and sorted, or mixed/contaminated?`,
