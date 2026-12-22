@@ -18,7 +18,7 @@ The homepage's featured cards, the material catalogue, and chat price estimates 
 
 ## Sources represented in the snapshot
 
-- [Shree Hanuman Mart](https://www.shreehanumanmart.com/) — Mumbai buyer ranges. The snapshot records the source's stated dependence on grade, quantity, and pickup location.
+- [Shree Hanuman Mart's Mumbai scrap rates](https://www.shreehanumanmart.com/scrap-rates) — buyer ranges dated 20 December 2026. The CSV links to this specific rates page and records the source's grade, condition, lot-weight, and pickup caveats. The source homepage showed a later 22 December update, but the detailed rates page supporting these exact entries is dated 20 December; the snapshot now uses the detailed page date.
 - [Kabadi24 indicative industrial scrap rates](https://kabadi24.com/scrap-rates.html) — selected Uttar Pradesh/NCR industrial material ranges for clean, segregated lots of about 500 kg or more. These rows must retain that context and must not be presented as household rates.
 - [Scrapo India plastic scrap index](https://scrapo.com/in/plastic-scrap-rate) — monthly median asking-price index values. These point values are not grade-specific seller quotes.
 
