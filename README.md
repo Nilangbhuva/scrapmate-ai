@@ -1,36 +1,35 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ScrapMate AI
 
-## Getting Started
+ScrapMate AI is a demo assistant that helps people identify common recyclable materials, inspect an indicative sample price dataset, and prepare a scrap listing. Prices are examples from named sources; they are not live quotes or guaranteed buyer offers.
 
-First, run the development server:
+## Run locally
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Requirements: Node.js and npm, a Neon PostgreSQL database, and a Groq API key.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. Install packages with `npm install`.
+2. Copy `.env.example` to `.env` and fill in `DATABASE_URL` and `GROQ_API_KEY`. Keep `.env` private.
+3. Generate the Prisma client with `npm run db:generate`.
+4. Validate the schema with `npm run db:validate`.
+5. Sync the Prisma schema to the development database with `npx prisma db push` if it has not already been synced.
+6. Start the app with `npm run dev` and open `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+`GROQ_MODEL` is optional; the default is `qwen/qwen3.8-27b`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## What is included
 
-## Learn More
+- `/` — ScrapMate introduction and sample materials.
+- `/materials` — searchable material catalogue, category filters, source context, and indicative sample prices.
+- `/chat` — AI-assisted material matching, price lookup from the Neon dataset, quantity estimates, follow-up questions for missing grade/condition, and marketplace listing guidance.
+- `GET /api/materials` — public catalogue data.
+- `POST /api/chat` — chat extraction and dataset-backed responses. The model extracts intent and material details; price values come from matched database rows, not model output.
+- `prisma/schema/` — multi-file Prisma schema.
+- `docs/data-methodology.md` — source coverage and dataset rules.
+- `docs/chat-verification.md` — locally verified chat scenarios.
 
-To learn more about Next.js, take a look at the following resources:
+## Checks
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Run `npm run lint` and `npm run build` before packaging a change. Live chat checks require the local app, database, and Groq credentials to be available.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Price limits
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Every displayed figure is an indicative assignment sample. Actual offers vary by grade, quantity, location, buyer, and pickup. If the dataset has no matching priced material, ScrapMate says so instead of inventing a price.

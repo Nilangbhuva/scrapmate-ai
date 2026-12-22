@@ -1,48 +1,207 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ArrowUp, Leaf, Plus } from "lucide-react";
+import { ArrowUp, Clock3, Leaf, MessageSquare, Plus, Trash2 } from "lucide-react";
 
 type Estimate = { requested: string; status: string; name?: string; tradeName?: string | null; condition?: string; minPrice?: number; maxPrice?: number; quantity?: number | null; quantityUnit?: string; totalMin?: number; totalMax?: number; sourceUrl?: string; sourceDate?: string; message: string };
 type Message = { role: "user" | "assistant"; content: string; estimates?: Estimate[] };
+type Conversation = { id: string; title: string; messages: Message[]; updatedAt: number };
+
+const STORAGE_KEY = "scrapmate.chat-history.v1";
+const EMPTY_MESSAGES: Message[] = [];
 const suggestions = [
   ["Cardboard prices", "I have 100 kg of cardboard boxes. How much can I get?"],
-  ["Plastic prices", "What is the sample price for PET bottles?"],
+  ["Scrap examples", "scrap ke examples do"],
   ["Calculate value", "I have 2 tonnes of clean iron scrap. Estimate its value."],
   ["How to sell?", "How do I list my scrap on a B2B marketplace?"],
 ];
 const money = (n: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n);
+const makeId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const makeTitle = (text: string) => {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > 42 ? `${clean.slice(0, 41).trimEnd()}…` : clean || "New chat";
+};
+
+function readConversationHistory(): Conversation[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    if (!Array.isArray(value)) return [];
+    return value.filter((item): item is Conversation =>
+      item && typeof item.id === "string" && typeof item.title === "string" &&
+      Array.isArray(item.messages) && typeof item.updatedAt === "number" &&
+      item.messages.every((message: Message) => message && (message.role === "user" || message.role === "assistant") && typeof message.content === "string"),
+    ).sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch {
+    return [];
+  }
+}
 
 export function ChatInterface() {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [pendingIds, setPendingIds] = useState<string[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [messages, loading]);
+  const activeConversation = useMemo(() => conversations.find((item) => item.id === activeId) ?? null, [activeId, conversations]);
+  const messages = activeConversation?.messages ?? EMPTY_MESSAGES;
+  const isPending = activeId !== null && pendingIds.includes(activeId);
+  const activeError = activeId ? errors[activeId] : "";
+
+  useEffect(() => {
+    const saved = readConversationHistory();
+    setConversations(saved);
+    setActiveId(saved[0]?.id ?? null);
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+    } catch {
+      // Keep the current conversation usable if browser storage is unavailable.
+    }
+  }, [conversations, loaded]);
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [activeId, messages, isPending]);
+
+  function startConversation() {
+    const blank = conversations.find((item) => item.messages.length === 0);
+    if (blank) {
+      setActiveId(blank.id);
+    } else {
+      const id = makeId();
+      setConversations((current) => [{ id, title: "New chat", messages: [], updatedAt: Date.now() }, ...current]);
+      setActiveId(id);
+    }
+    setDraft("");
+    setHistoryOpen(false);
+  }
+
+  async function requestReply(conversationId: string, history: Message[]) {
+    setPendingIds((current) => current.includes(conversationId) ? current : [...current, conversationId]);
+    setErrors((current) => { const next = { ...current }; delete next[conversationId]; return next; });
+    try {
+      const requestMessages = history.slice(-16).map(({ role, content }) => ({ role, content }));
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: requestMessages }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Please try again.");
+      const reply: Message = { role: "assistant", content: data.message, estimates: data.estimates };
+      setConversations((current) => current.map((item) => item.id === conversationId
+        ? { ...item, messages: [...history, reply], updatedAt: Date.now() }
+        : item));
+    } catch (error) {
+      setErrors((current) => ({ ...current, [conversationId]: error instanceof Error ? error.message : "Could not reach ScrapMate." }));
+    } finally {
+      setPendingIds((current) => current.filter((id) => id !== conversationId));
+    }
+  }
 
   async function send(text: string) {
     const content = text.trim();
-    if (!content || loading) return;
-    const history: Message[] = [...messages, { role: "user", content }];
-    setMessages(history); setDraft(""); setLoading(true); setError("");
-    try {
-      const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history.map(({ role, content: body }) => ({ role, content: body })) }) });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Please try again.");
-      setMessages([...history, { role: "assistant", content: data.message, estimates: data.estimates }]);
-    } catch (e) {
-      setMessages(history.slice(0, -1)); setDraft(content);
-      setError(e instanceof Error ? e.message : "Could not reach ScrapMate.");
-    } finally { setLoading(false); }
+    if (!content || isPending) return;
+    const conversationId = activeId ?? makeId();
+    const current = conversations.find((item) => item.id === conversationId);
+    const history: Message[] = [...(current?.messages ?? []), { role: "user", content }];
+    const title = current && current.messages.length > 0 ? current.title : makeTitle(content);
+    setActiveId(conversationId);
+    setDraft("");
+    setHistoryOpen(false);
+    setConversations((items) => [
+      { id: conversationId, title, messages: history, updatedAt: Date.now() },
+      ...items.filter((item) => item.id !== conversationId),
+    ]);
+    await requestReply(conversationId, history);
   }
-  function submit(e: FormEvent) { e.preventDefault(); void send(draft); }
+
+  function removeConversation(conversationId: string) {
+    if (!window.confirm("Delete this conversation from this browser?")) return;
+    const remaining = conversations.filter((item) => item.id !== conversationId);
+    setConversations(remaining);
+    setErrors((current) => { const next = { ...current }; delete next[conversationId]; return next; });
+    if (activeId === conversationId) setActiveId(remaining[0]?.id ?? null);
+  }
+
+  function retryLastMessage() {
+    if (!activeConversation || isPending) return;
+    const lastMessage = activeConversation.messages.at(-1);
+    if (lastMessage?.role === "user") void requestReply(activeConversation.id, activeConversation.messages);
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void send(draft);
+  }
+
   return <section className="chat-layout">
-    <aside className="chat-sidebar"><Link href="/" className="back-link">← Back home</Link><div className="sidebar-intro"><span className="assistant-avatar"><Leaf size={18} /></span><div><b>ScrapMate assistant</b><small>Material · sample price · next steps</small></div></div><button className="new-chat" onClick={() => { setMessages([]); setError(""); }}><Plus size={17} /> New conversation</button><p className="sidebar-tip">Describe your scrap in everyday words. I’ll ask if I need more detail.</p><div className="sidebar-bottom">Indicative sample prices only. Actual offers vary by grade and location.</div></aside>
-    <div className="chat-main"><div className="chat-topline"><span><i className="online-dot" /> Assistant ready</span><span>English · हिन्दी · Hinglish</span></div><div className="chat-scroll">
-      {!messages.length ? <div className="welcome-panel"><div className="welcome-icon"><Leaf size={22} /></div><div className="eyebrow">SCRAPMATE AI</div><h1>What scrap do<br />you have?</h1><p>Tell me what it looks like, how much you have, or what you’d like to know.</p><div className="suggestion-grid">{suggestions.map(([title, prompt]) => <button className="suggestion-card" key={title} onClick={() => void send(prompt)}><b>{title}</b><small>{prompt}</small><span>↗</span></button>)}</div></div> : <div className="message-list">{messages.map((m, i) => <article className={"message-row " + m.role} key={i}><span className={"message-avatar " + m.role}>{m.role === "assistant" ? <Leaf size={14} /> : "Y"}</span><div className="message-body"><div className="message-author">{m.role === "assistant" ? "ScrapMate" : "You"}</div>{m.role === "assistant" && m.estimates?.length ? <div className="estimate-list">{m.estimates.map((item, j) => item.status === "priced" ? <div className="estimate-card" key={j}><span className="estimate-label">MATERIAL MATCHED</span><h3>{item.name}{item.tradeName ? " · " + item.tradeName : ""}</h3><p>{item.condition}</p><div className="estimate-price">₹{money(item.minPrice || 0)}–₹{money(item.maxPrice || 0)}<small> / kg</small></div>{item.quantity != null ? <div className="estimate-total"><span>{item.quantity} {item.quantityUnit === "tonne" ? "tonnes" : "kg"}</span><b>₹{money(item.totalMin || 0)}–₹{money(item.totalMax || 0)}</b></div> : null}<small className="estimate-foot">Indicative assignment sample · <a href={item.sourceUrl} target="_blank" rel="noreferrer">Source dated {item.sourceDate}</a></small></div> : <div className="message-copy" key={j}><ReactMarkdown>{item.message}</ReactMarkdown></div>)}</div> : <div className="message-copy"><ReactMarkdown>{m.content}</ReactMarkdown></div>}</div></article>)}{loading ? <div className="message-row assistant"><span className="message-avatar assistant"><Leaf size={14} /></span><div className="typing-indicator">ScrapMate is thinking…</div></div> : null}<div ref={bottom} /></div>}
-    </div>{error ? <p className="chat-error" role="alert">{error}</p> : null}<div className="composer-wrap"><form className="chat-composer" onSubmit={submit}><textarea value={draft} maxLength={2000} rows={1} aria-label="Describe your scrap" placeholder="Describe your material..." onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(draft); } }} /><button type="submit" disabled={!draft.trim() || loading} aria-label="Send message"><ArrowUp size={18} /></button></form><div className="composer-help">Enter to send · Shift + Enter for a new line</div></div></div>
+    <aside className={`chat-sidebar${historyOpen ? " history-open" : ""}`}>
+      <div className="sidebar-actions">
+        <button className="new-chat" onClick={startConversation}><Plus size={17} /> New chat</button>
+        <button className="history-toggle" onClick={() => setHistoryOpen((open) => !open)} aria-expanded={historyOpen} aria-controls="conversation-history">
+          <Clock3 size={16} /> {historyOpen ? "Hide chats" : "Chats"}
+        </button>
+      </div>
+      <div id="conversation-history" className={`conversation-history${historyOpen ? " is-open" : ""}`}>
+        <div className="history-heading">Recent</div>
+        {conversations.length ? <div className="conversation-list">
+          {conversations.map((conversation) => <div className={`conversation-item${conversation.id === activeId ? " active" : ""}`} key={conversation.id}>
+            <button className="conversation-select" onClick={() => { setActiveId(conversation.id); setDraft(""); setHistoryOpen(false); }} aria-current={conversation.id === activeId ? "page" : undefined}>
+              <MessageSquare size={15} />
+              <span className="conversation-title" title={conversation.title}>{conversation.title}</span>
+            </button>
+            <button className="delete-conversation" onClick={() => removeConversation(conversation.id)} aria-label={`Delete ${conversation.title}`} title="Delete conversation"><Trash2 size={14} /></button>
+          </div>)}
+        </div> : <p className="history-empty">Your chats will appear here.</p>}
+      </div>
+    </aside>
+
+    <div className="chat-main">
+      <div className="chat-topline"><span><i className="online-dot" /> Assistant ready</span><span>English · हिन्दी · Hinglish</span></div>
+      <div className="chat-scroll">
+        {!messages.length ? <div className="welcome-panel">
+          <div className="welcome-icon"><Leaf size={22} /></div>
+          <div className="eyebrow">SCRAPMATE AI</div>
+          <h1>What scrap do<br />you have?</h1>
+          <p>Ask about scrap types, sample prices, or how to prepare a listing. Your conversations stay saved in this browser.</p>
+          <div className="suggestion-grid">{suggestions.map(([title, prompt]) => <button className="suggestion-card" key={title} onClick={() => void send(prompt)}>
+            <b>{title}</b><small>{prompt}</small><span>↗</span>
+          </button>)}</div>
+        </div> : <div className="message-list">{messages.map((message, index) => <article className={`message-row ${message.role}`} key={`${activeId}-${index}`}>
+          <span className={`message-avatar ${message.role}`}>{message.role === "assistant" ? <Leaf size={14} /> : "Y"}</span>
+          <div className="message-body">
+            <div className="message-author">{message.role === "assistant" ? "ScrapMate" : "You"}</div>
+            {message.role === "assistant" && message.estimates?.length ? <div className="estimate-list">{message.estimates.map((item, estimateIndex) => item.status === "priced" ? <div className="estimate-card" key={estimateIndex}>
+              <span className="estimate-label">MATERIAL MATCHED</span>
+              <h3>{item.name}{item.tradeName ? ` · ${item.tradeName}` : ""}</h3>
+              <p>{item.condition}</p>
+              <div className="estimate-price">₹{money(item.minPrice || 0)}–₹{money(item.maxPrice || 0)}<small> / kg</small></div>
+              {item.quantity != null ? <div className="estimate-total"><span>{item.quantity} {item.quantityUnit === "tonne" ? (item.quantity === 1 ? "tonne" : "tonnes") : "kg"}</span><b>₹{money(item.totalMin || 0)}–₹{money(item.totalMax || 0)}</b></div> : null}
+              <small className="estimate-foot">Indicative assignment sample · <a href={item.sourceUrl} target="_blank" rel="noreferrer">Source dated {item.sourceDate}</a></small>
+            </div> : <div className="message-copy" key={estimateIndex}><ReactMarkdown>{item.message}</ReactMarkdown></div>)}</div> : <div className="message-copy"><ReactMarkdown>{message.content}</ReactMarkdown></div>}
+          </div>
+        </article>)}
+          {isPending ? <div className="message-row assistant"><span className="message-avatar assistant"><Leaf size={14} /></span><div className="typing-indicator">ScrapMate is thinking…</div></div> : null}
+          <div ref={bottom} />
+        </div>}
+      </div>
+      {activeError ? <div className="chat-error" role="alert"><span>{activeError}</span><button onClick={retryLastMessage} disabled={isPending}>Try again</button></div> : null}
+      <div className="composer-wrap">
+        <form className="chat-composer" onSubmit={submit}>
+          <textarea value={draft} maxLength={2000} rows={1} aria-label="Describe your scrap" placeholder="Ask ScrapMate anything about scrap…" onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(draft); } }} />
+          <button type="submit" disabled={!draft.trim() || isPending} aria-label="Send message"><ArrowUp size={18} /></button>
+        </form>
+        <div className="composer-help">Enter to send · Shift + Enter for a new line</div>
+      </div>
+    </div>
   </section>;
 }

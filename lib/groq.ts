@@ -41,6 +41,13 @@ export async function extractConversation(messages: ChatRequest["messages"]) {
         role: "system",
         content: [
           "Extract the user's intent and scrap details from this conversation. Do not answer the user.",
+          "Intent rules: choose price when the user asks what scrap is worth, how much money they can get, any price or rate, or gives quantity while discussing value.",
+          "Choose selling_guidance only when they ask how to list, sell, take photos, arrange pickup, or use a marketplace without asking for a price.",
+          "Choose general for educational questions asking for examples, types, categories, meanings, or explanations. Examples: 'scrap ke examples do' and 'scrap kis type ke hote hain?' => general.",
+          "The word 'scrap' alone is a broad category, not a named material. Never extract it as a catalogue material. Extract concrete names such as cardboard, PET bottles, copper wire, or iron scrap.",
+          "Examples: 'I have 100 kg of cardboard. How much can I get?' => price. 'Mere paas 50 kilo loha hai, kitna milega?' => price.",
+          "Example: 'How do I list scrap on a B2B marketplace?' => selling_guidance. 'What is this material called?' => identify.",
+          "Classify the newest user turn by its own request. Use prior turns only to resolve short follow-up details, not to keep repeating an earlier intent when the user changes the subject.",
           "Use the current conversation context to resolve short replies like 'dry and baled'.",
           "Never create or guess a price. Return only the requested structured fields.",
           "For Hindi or Hinglish messages, choose hi or hinglish respectively.",
@@ -54,4 +61,37 @@ export async function extractConversation(messages: ChatRequest["messages"]) {
   const content = response.choices[0]?.message.content;
   if (!content) throw new Error("Groq returned an empty extraction.");
   return extractionSchema.parse(JSON.parse(content));
+}
+
+export function isGeneralInformationQuestion(message: string) {
+  const asksForPrice = /\b(price|rate|worth|value|cost|how much)\b|क़ीमत|कीमत|दाम|मूल्य|कितने?\s+(?:रुपये|पैसे|मिलेगा)|kitne?\s+(?:rupaye|paise|milega|milega)/i.test(message);
+  if (asksForPrice) return false;
+
+  return /\b(examples?|types?|kinds?|categories|meaning|explain|what is|what are|tell me about)\b|\b(kis type|kaunse type|kaunsi type|matlab|kya hota|kya hote|samjha(?:o|iye)?|bata(?:o|iye)?)\b|उदाहरण|प्रकार|मतलब|क्या होता|क्या होते|समझा|बताओ|बताइए/i.test(message);
+}
+
+export async function answerGeneralQuestion(messages: ChatRequest["messages"], language: "en" | "hi" | "hinglish") {
+  const response = await client.chat.completions.create({
+    model: process.env.GROQ_MODEL || "qwen/qwen3.8-27b",
+    temperature: 0.2,
+    max_completion_tokens: 350,
+    messages: [
+      {
+        role: "system",
+        content: [
+          "You are ScrapMate, a clear and friendly guide to scrap and recycling.",
+          `Reply in ${language === "hi" ? "natural Hindi written in Devanagari" : language === "hinglish" ? "natural Hinglish written in Roman script" : "plain English"}.`,
+          "Answer the latest question directly. Use earlier turns only when they help interpret the latest question.",
+          "Explain broad questions about scrap normally. 'Scrap' is an umbrella term, not a specific material; examples include paper/cardboard, plastic, metals, e-waste, and glass.",
+          "For a question asking for examples or types, format the answer as a short heading followed by 4–6 useful bullets. Give concrete examples in each category.",
+          "Keep the answer under 120 words. Use short sentences and simple markdown. Avoid generic filler and do not repeat the question.",
+          "Never invent or estimate a price, buyer offer, source, or dataset coverage. Mention sample pricing only if the user asks about a price.",
+        ].join(" "),
+      },
+      ...messages.slice(-8),
+    ],
+  });
+  const answer = response.choices[0]?.message.content?.trim();
+  if (!answer) throw new Error("Groq returned an empty general answer.");
+  return answer;
 }
