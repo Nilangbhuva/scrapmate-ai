@@ -1,0 +1,21 @@
+model Material {
+  id            BigInt          @id @default(autoincrement())
+  name          String
+  tradeName     String?         @map("trade_name")
+  aliases       String[]        @default([])
+  category      String          @db.Text
+  condition     String
+  unit          String          @default("kg")
+  minPrice      Decimal?        @map("min_price") @db.Decimal(12, 2)
+  maxPrice      Decimal?        @map("max_price") @db.Decimal(12, 2)
+  currency      String          @default("INR") @db.Char(3)
+  sourceUrl     String          @map("source_url")
+  sourceDate    DateTime        @map("source_date") @db.Date
+  pricingStatus String          @map("pricing_status") @db.Text
+  pricingNotes  String          @default("") @map("pricing_notes")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([name, tradeName])
+  @@index([category, name])
+  @@map("materials")
+}
