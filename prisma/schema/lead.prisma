@@ -1,14 +1,25 @@
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CLOSED
+}
+
 model Lead {
-  id        BigInt   @id @default(autoincrement())
-  name      String   @db.VarChar(120)
-  phone     String   @db.VarChar(24)
-  city      String   @db.VarChar(120)
-  material  String   @db.VarChar(160)
-  quantity  Decimal  @db.Decimal(12, 3)
+  id        BigInt     @id @default(autoincrement())
+  name      String     @db.VarChar(120)
+  phone     String     @db.VarChar(24)
+  city      String     @db.VarChar(120)
+  material  String     @db.VarChar(160)
+  quantity  Decimal    @db.Decimal(12, 3)
   unit      String
   consent   Boolean
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  status    LeadStatus @default(NEW)
+  notes     String?    @db.Text
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([createdAt])
+  @@index([status, createdAt])
   @@map("leads")
 }

@@ -8,6 +8,6 @@
  *
  * 🟢 You can import this file directly.
  */
-export type * from './models/Lead'
-export type * from './models/Material'
-export type * from './commonInputTypes'
+export type * from './models/Lead.ts'
+export type * from './models/Material.ts'
+export type * from './commonInputTypes.ts'

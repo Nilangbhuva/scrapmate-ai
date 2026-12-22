@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Request a buyer follow-up — ScrapM
 
 export default function SellPage() {
   return <main>
-    <SiteHeader />
+    <SiteHeader active="sell" />
     <section className="sell-page">
       <div className="sell-heading">
         <div className="eyebrow">PREPARE TO SELL</div>
