@@ -1,6 +1,6 @@
 # ScrapMate AI — Assignment 4
 
-**Live demo:** Add the public deployment URL before submitting. The seller experience should open without sign-in; only `/admin` is protected.
+**Live demo:** [https://scrapmate-ai.vercel.app](https://scrapmate-ai.vercel.app). The seller experience opens without sign-in; only `/admin` is protected.
 
 ScrapMate helps first-time sellers identify scrap, understand an indicative sample value, and prepare a listing. It includes mobile chat, a searchable 28-row dataset, photo-based suggestions, Hindi and Hinglish replies, and a consent-based seller form with a protected admin inbox. A request does not confirm a buyer or pickup.
 
