@@ -108,7 +108,7 @@ Before sending traffic to the production site, use the intended production `DATA
 npx vercel deploy --prod
 ```
 
-Vercel will use the project’s `next build` command. Production deployment was not run during this setup because the project has no Vercel environment variables yet.
+Vercel uses the project’s `next build` command. The current public deployment is [scrapmate-ai.vercel.app](https://scrapmate-ai.vercel.app). Vercel Authentication is disabled so evaluators can open the public pages without signing in; `/admin` remains protected by the application’s own admin session.
 
 ## Verified on this laptop
 
@@ -120,5 +120,6 @@ Vercel will use the project’s `next build` command. Production deployment was 
 - `npm run db:generate`: generated Prisma Client 7.10.1.
 - `npx next build --webpack`: production compilation, TypeScript checks, and static page generation passed. A normal Turbopack build hit a junction permission error and then a blocked loopback worker connection in this managed execution environment.
 - `npx next dev --webpack` reached its ready state. Local HTTP requests from this managed execution environment were blocked, so page responses were not verified here.
+- Production QA: the public landing, materials, chat, and sell pages rendered without authentication; English and Hinglish chat flows passed; the cardboard condition follow-up and ₹10–₹13/kg sample estimate for 100 kg passed; `/api/materials` returned 28 rows; invalid lead input returned 400; unauthenticated `/api/admin/leads` returned 401.
 
-Neon and Groq credentials were not present, so no real database schema push, seed, provider request, database-backed API check, or complete live feature test was performed. Configure those credentials before using the database-backed and AI features.
+The Neon production branch is configured and seeded with 28 materials; live Groq chat requests and database-backed API checks have passed. Mobile layout should still be checked on a real phone or browser device emulator before submission; the production QA run covered a desktop browser viewport.
