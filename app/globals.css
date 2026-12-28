@@ -219,14 +219,14 @@ button { color: inherit; }
 }
 
 /* Keep the chat within the viewport and scroll only its conversation pane. */
-body:has(.app-shell) { overflow: hidden; }
-.app-shell { height: 100dvh; min-height: 0; overflow: hidden; }
-.app-shell > .site-header { flex: 0 0 76px; }
+body:has(.chat-app-shell) { overflow: hidden; }
+.chat-app-shell { height: 100dvh; min-height: 0; overflow: hidden; }
+.chat-app-shell > .site-header { flex: 0 0 76px; }
 .chat-layout { min-height: 0; }
 .chat-main { min-height: 0; }
 .chat-scroll { min-height: 0; }
 @media (max-width: 760px) {
-  .app-shell > .site-header { flex-basis: 65px; }
+  .chat-app-shell > .site-header { flex-basis: 65px; }
   .chat-layout { min-height: 0; }
 }
 
